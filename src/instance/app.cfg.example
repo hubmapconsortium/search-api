@@ -31,6 +31,7 @@ PARAM_SEARCH_RECOGNIZED_ENTITIES_BY_INDEX = {
         'files': None
     }
 }
+PARAM_SEARCH_MAX_ES_DOC_HITS = 500
 
 # Reindex job queue settings
 JOB_QUEUE_MODE = False
