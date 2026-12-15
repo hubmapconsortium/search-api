@@ -264,6 +264,14 @@ def mock_image_pyramid_support(uuid=None, headers=None):
     })
 
 
+# The private doc's descendants: all of them, reduced to uuid and entity_type by the translator.
+image_pyramid_private_descendants = [
+    {'uuid': '8adc3c31ca84ec4b958ed20a7c4f4920', 'entity_type': 'Dataset'},
+    {'uuid': '8adc3c31ca84ec4b958ed20a7c4f4919', 'entity_type': 'Dataset'},
+    {'uuid': '8adc3c31ca84ec4b958ed20a7c4f4918', 'entity_type': 'Dataset'},
+]
+
+
 def test_transform_image_pyramid_parent(mocker):
     mocker.patch('requests.get', side_effect=[
         # initial request to has_visualization with parent entity
@@ -284,7 +292,8 @@ def test_transform_image_pyramid_parent(mocker):
         'uuid': '69c70762689b20308bb049ac49653342',
         'dataset_type': 'PAS',
         'entity_type': 'Dataset',
-        'creation_action': 'Create Dataset Activity'
+        'creation_action': 'Create Dataset Activity',
+        'descendants': image_pyramid_private_descendants,
     }
 
     image_pyramid_output_doc = {
@@ -300,10 +309,41 @@ def test_transform_image_pyramid_parent(mocker):
         'visualization': True,
         "soft_assaytype": "PAS",
         'entity_type': 'Dataset',
+        'descendants': image_pyramid_private_descendants,
     }
 
     add_assay_details(image_pyramid_input_doc, mock_transformation_resources)
     assert image_pyramid_input_doc == image_pyramid_output_doc
+
+
+def mock_image_pyramid_qa_descendant(uuid=None, headers=None):
+    return mock_response([
+        {
+            "uuid": "8adc3c31ca84ec4b958ed20a7c4f4919",
+            "status": "QA",
+            "last_modified_timestamp": 1234567890,
+        },
+    ])
+
+
+def test_transform_image_pyramid_parent_public(mocker):
+    # In the public doc, the translator has already dropped the non-public (QA) descendant
+    # from doc['descendants'], so it must not mark the parent as visualizable.
+    mocker.patch('requests.get', side_effect=[
+        mock_image_pyramid_parent(),
+        mock_image_pyramid_qa_descendant(),
+        mock_empty_parents(),
+    ])
+    image_pyramid_input_doc = {
+        'uuid': '69c70762689b20308bb049ac49653342',
+        'dataset_type': 'PAS',
+        'entity_type': 'Dataset',
+        'creation_action': 'Create Dataset Activity',
+        'descendants': [],
+    }
+
+    add_assay_details(image_pyramid_input_doc, mock_transformation_resources)
+    assert image_pyramid_input_doc['visualization'] is False
 
 
 def test_transform_image_pyramid_support(mocker):

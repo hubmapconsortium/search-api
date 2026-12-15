@@ -234,9 +234,15 @@ def add_assay_details(doc, transformation_resources):
                     uuid = descendant
                 return _get_assay_details_by_uuid(uuid, transformation_resources)
 
-            # Filter any unpublished/non-QA descendants and multi-assay splits
+            # The translator has already limited doc['descendants'] to what the target index may show
+            # (public doc: is_public() descendants only), so only those can make this doc visualizable.
+            indexed_uuids = {d.get('uuid') for d in doc.get('descendants', [])}
+            # Filter any unpublished/non-QA descendants, multi-assay splits,
+            # and descendants not visible in the target index
             descendants = [descendant for descendant in descendants if [
-                'Published', 'QA', 'Approval', 'Retracted'].count(descendant.get('status')) > 0 and descendant.get('creation_action') != CreationAction.MULTI_ASSAY_SPLIT]
+                'Published', 'QA', 'Approval', 'Retracted'].count(descendant.get('status')) > 0
+                and descendant.get('creation_action') != CreationAction.MULTI_ASSAY_SPLIT
+                and descendant.get('uuid') in indexed_uuids]
             # Sort by the descendant's last modified timestamp, descending
             descendants.sort(
                 key=lambda x: x['last_modified_timestamp'],
