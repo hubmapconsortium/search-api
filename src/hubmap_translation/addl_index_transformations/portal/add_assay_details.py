@@ -206,15 +206,16 @@ def add_assay_details(doc, transformation_resources):
         if error_msg:
             _log_transformation_error(doc, error_msg)
 
-        def get_assay_type_for_viz(doc):
-            return assay_details
-
         # Check if the doc's 'visualization' is already set to True
         if doc.get('visualization') is True:
             return
 
         # Check if the main entity can be visualized by portal-visualization.
-        doc['visualization'] = has_visualization(doc, get_assay_type_for_viz)
+        # has_visualization() only uses get_entity to look up a parent's assay type. That picks between
+        # parent-specific builders (e.g. SeqFISH vs. generic image pyramid) but never decides whether
+        # there is one, so no lookup is passed. A future builder that needs a specific parent assay type,
+        # with no generic fallback, would need one.
+        doc['visualization'] = has_visualization(doc, None)
 
         # Set the 'spatial' field for search based off of the presence of the 'spatial' hint
         if ('spatial' in assay_details.get('vitessce-hints', [])):
@@ -225,14 +226,6 @@ def add_assay_details(doc, transformation_resources):
             # check its descendants for a supporting image pyramid.
             parent_uuid = doc.get('uuid')
             descendants = _get_descendants(doc, transformation_resources)
-
-            # Define a function to get the assay details by UUID only to handle parent uuid case
-            def get_assay_type_for_descendants(descendant):
-                try:
-                    uuid = descendant.get('uuid')
-                except AttributeError:
-                    uuid = descendant
-                return _get_assay_details_by_uuid(uuid, transformation_resources)
 
             # The translator has already limited doc['descendants'] to what the target index may show
             # (public doc: is_public() descendants only), so only those can make this doc visualizable.
@@ -250,21 +243,15 @@ def add_assay_details(doc, transformation_resources):
             # If any remaining descendants have visualization data, set the parent's visualization to True
             for descendant in descendants:
                 # Even though the descendant doc gets dropped, the soft assay information is necessary for portal-visualization.
-                soft_assay_info = get_assay_type_for_descendants(descendant)
+                soft_assay_info = _get_assay_details_by_uuid(descendant['uuid'], transformation_resources)
                 _set_soft_assaytype(descendant, soft_assay_info)
-                if has_visualization(descendant, get_assay_type_for_descendants, parent_uuid):
+                if has_visualization(descendant, None, parent_uuid):
                     doc['visualization'] = True
                     return
 
         # If it's still not visualizable, check if it requires a parent dataset to be visualizable
-        # (e.g. for image pyramids and segmentation masks)
+        # (e.g. for image pyramids and segmentation masks). Which parent it is doesn't matter (see above).
         if not doc['visualization']:
             parent_datasets = _get_parent_datasets(doc, transformation_resources)
-            for parent in parent_datasets:
-                parent_assay_info = get_assay_type_for_viz(parent)
-
-                _set_soft_assaytype(parent, parent_assay_info)
-
-                if has_visualization(doc, get_assay_type_for_viz, parent):
-                    doc['visualization'] = True
-                    break
+            if parent_datasets:
+                doc['visualization'] = has_visualization(doc, None, parent_datasets[0]['uuid'])
