@@ -27,9 +27,6 @@ PARAM_SEARCH_RECOGNIZED_ENTITIES_BY_INDEX = {
         ,'samples': 'sample'
         ,'donors': 'donor'
     }
-    ,'files': {
-        'files': None
-    }
 }
 PARAM_SEARCH_MAX_ES_DOC_HITS = 500
 
