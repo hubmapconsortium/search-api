@@ -1062,36 +1062,91 @@ paths:
           description: There is a maximum query and response time of 30 seconds.  If the query response takes 30 seconds or longer, a 504 HTTP response code will be returned.  
   '/param-search/{entity_type}':
     get:
-      summary: Executes an Elasticsearch DSL query JSON via GET and returns hits that match the query.
+      summary: Searches entities by attribute values and ranges, as an AND list or an OR list, using simple query parameters.
       parameters:
         - name: entity_type
           in: path
           required: true
-          description: The entity type to be returned
+          description: "The type of entity to search for, in the plural: `donors`, `samples` or `datasets`."
           schema:
             type: string
+        - name: attribute-value-pairs
+          in: query
+          required: false
+          style: form
+          explode: true
+          description: "The searches, each written in the query string as a pair `attribute=value`, for example `dataset_type=CODEX&status=Published`. A value can be a range `low..high`. An OR search joins its pairs with `|` and cannot be written as a set of separate parameters, so build its URL by hand. See the description of this endpoint."
+          schema:
+            type: object
+            additionalProperties:
+              type: string
+          example:
+            dataset_type: CODEX
+            status: Published
         - name: produce-clt-manifest
           in: query
-          description: An optional parameter that, when set to "true", will make the endpoint return a text representation of a manifest file that corresponds with the datasets queried rather than the original response
+          description: An optional command, not a search. When set to "true", the endpoint returns a text representation of a manifest file that corresponds with the datasets found rather than the entities. It can be anywhere in the request, and is taken out before the rest is read as the searches.
           required: false
           schema:
             type: string
-      description: Searches datasets based on the given parameter entity-type ('donor', 'dataset', 'sample', etc). GET method must provide a bearer token in the Authorization header supplied by HuBMAP. Results are limited to those authorized by the bearer token.  For more detailed information on using this endpoint see [Detailed Param Search Docs](https://docs.hubmapconsortium.org/param-search)
+      description: |
+        Searches for entities of the given type using simple query parameters, instead of the Elasticsearch DSL query JSON of the `/search` endpoint. For more detailed information on using this endpoint see [Detailed Param Search Docs](https://docs.hubmapconsortium.org/param-search)
+
+        **Pairs.** Each pair in the query string, `attribute=value`, is one search. Attribute names are case sensitive and nested attributes are written with dots, as in `origin_samples.organ`. An attribute that is not in the search index is refused with a 400, whoever is searching.
+
+        **AND and OR.** Pairs joined with `&` are ANDed: `dataset_type=CODEX&status=Published`. Pairs joined with `|` (or `%7C`) are ORed: `status=QA|status=Error`. A request is one or the other: the two cannot be mixed, and there is no grouping or nesting. An attribute can be used once in an AND search and repeatedly in an OR search. The entity type in the path always applies. `produce-clt-manifest=true` is a command and not a search: it can be anywhere in the request, and is taken out before the rest is read as the searches. Between a `|` and a `&` its place is ambiguous and the request is refused.
+
+        **Ranges.** `attribute=low..high` searches from `low` to `high`, both included, and either end can be left out (`low..` or `..high`). Only attributes that the search index stores as numbers or timestamps accept a range. A single value is an exact match. The value of a boolean attribute is `true` or `false`.
+
+        **Dates.** A timestamp attribute holds milliseconds since 1970-01-01T00:00:00.000Z. Give a date or time as `YYYY-MM-DD`, `YYYY-MM-DDThh:mm`, `YYYY-MM-DDThh:mm:ss` or `YYYY-MM-DDThh:mm:ss.sss`. A date alone is the whole day in UTC. A date with a time is one instant, in UTC unless it ends with `Z` or an offset `+hh:mm` or `-hh:mm`, in which a `+` is sent as `%2B`. A whole number is the stored number and not a date: `created_timestamp=2024` is not the year 2024. Other forms may work, depending on the version of Python that the service runs, and are not assured of working in the future.
+
+        **Limit.** A search returns at most 500 matches, and there is no paging. A search that finds 500 or more is refused with a 422 and returns none of them. Narrow it, for example with a range of `created_timestamp`.
+
+        **Authorization.** A bearer token in the `Authorization` header is optional. Without one the search covers public data. With a valid token it covers the data that the token's group access permits.
       responses:
         '200':
-          description: Returns search hits from backend Elasticsearch that match the parameter
+          description: "Returns the entities that match the query as a JSON array. With `produce-clt-manifest=true` returns instead a text manifest with one line `HBM123.ABCD.456 /` for each matching dataset. A search that matches nothing returns an empty JSON array `[]`."
           content:
-              application/json:
-                schema:
+            application/json:
+              schema:
+                type: array
+                items:
                   type: object
+            text/plain:
+              schema:
+                type: string
+        '204':
+          description: "Only with `produce-clt-manifest=true`: the entities that matched are not datasets, so there is no dataset to put in a manifest."
         '303':
-            description: If the total response payload exceeds 10 MB, the response is returned via an S3 bucket.  A 303 HTTP response code will be returned with the redirect URL where the query can be retrieved.
+          description: If the total response payload exceeds 10 MB, the response is returned via an S3 bucket.  A 303 HTTP response code will be returned with the redirect URL where the query can be retrieved, and the body of the response is only that URL.  The URL stops working after a limited time.  A response is stored this way only for a search that matched fewer entities than the limit of 500.
         '400':
-          description: Bad request. A valid entity-type parameter is required in request
+          description: "The request cannot be turned into a search. The JSON body has the explanation in its `error` property. Causes include an entity type that is not recognized; an attribute that is not in the search index; `&` and `|` mixed in one request; an attribute repeated in an AND search; a pair with no value; a range of an attribute that is not a number or a timestamp; a range with no ends, or with its low end above its high end; a date or number that cannot be read; a boolean attribute given something other than `true` or `false`; and `produce-clt-manifest` between a `|` and a `&`."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+              example:
+                error: "400 Bad Request: 'statuss' is not a searchable attribute. Check its spelling: names are case sensitive, and nested names use dots, as in origin_samples.organ."
         '401':
-          description:  A valid globus token in the `Authorization` header (Bearer scheme) is required in request
+          description: "A bearer token was supplied in the `Authorization` header but it is not a valid globus token"
         '403':
           description: The globus token used in the `Authorization` header doesn't have the right group access permission
+        '404':
+          description: "Only with `produce-clt-manifest=true`: no entities matched the query."
+        '422':
+          description: "The search matched as many entities as the limit on the number of matches, currently 500, so it may have matched more, and none are returned. Narrow the search, for example with a range of `created_timestamp`. The JSON body has the message in its `error` property."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+              example:
+                error: "422 Unprocessable Entity: Parameterized searching is capped at 500 matches. Narrow your search."
         '504':
           description: There is a maximum query and response time of 30 seconds.  If the query response takes 30 seconds or longer, a 504 HTTP response code will be returned.
 
