@@ -34,5 +34,5 @@ jobs:
           pip install -r requirements-dev.txt
         working-directory: src
 
-      - name: Run tests
+      - name: Run test
         run: ./test.sh
